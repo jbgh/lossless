@@ -25,7 +25,7 @@ How records are chosen: [retrieval.md](retrieval.md).
   "workspace_root": "/Users/you/dev/api",
   "goal": "add rate limiting",
   "paths": ["src/middleware/auth.ts"],
-  "limit_tokens": 1200
+  "limit_tokens": 2000
 }
 ```
 
@@ -37,7 +37,7 @@ How records are chosen: [retrieval.md](retrieval.md).
 | `goal` | no | What the agent is about to do. Used for anti-repeat / anti-regression. |
 | `paths` | no | Repo-relative files in play. Boosts records tagged with those paths. |
 | `session_id` | no | Binds the action tape (last ask context, GETs, remembers). If omitted, catch-up stored sessions for this `owner/repo` that are behind (budgeted deltas). Exact locate only when this field is set and unknown. |
-| `limit_tokens` | no | Max tokens in `context`. Default `1200`. Approx 4 chars = 1 token. |
+| `limit_tokens` | no | Max tokens in `context`. Default `2000`. Approx 4 chars = 1 token. |
 
 `project` is normalized: strip `.git`, lowercase, accept `owner/repo` or `owner__repo`.  
 `https://github.com/Acme/API.git` and `git@github.com:acme/api.git` are the same store: `acme/api`.
@@ -96,7 +96,7 @@ Stale files: ephemeral `[verify]` prefix. Do not persist stale.
 | `400` | Missing `project` and `workspace_root`, or invalid JSON |
 | `200` | Always for a valid ask, including empty `context` |
 
-Empty context is not an error. It means the store has nothing relevant. Fewer than five records means the same thing for the missing slots: a record that shares no file, no identifier, and too few words with the ask is left out rather than used as filler, and so is one that shares no file and matches the goal's words less than a fifth as well as the best match.
+Empty context is not an error. It means the store has nothing relevant. More than five records come back only when the sixth to eighth match the goal strongly. Fewer than five means the store has nothing relevant for the missing slots: a record that shares no file, no identifier, and too few words with the ask is left out rather than used as filler, and so is one that shares no file and matches the goal's words less than a fifth as well as the best match.
 
 ## Skill rule (every harness)
 

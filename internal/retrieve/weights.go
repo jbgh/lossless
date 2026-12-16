@@ -33,7 +33,7 @@ const (
 	PackCap              = 5
 	PackTypeCap          = 2
 	StaleStatCap         = 30
-	DefaultLimit         = 1200
+	DefaultLimit         = 2000
 	HalfLifeDays         = 14
 	FailedHalfLifeDays   = 14
 	StateHalfLifeDays    = 7

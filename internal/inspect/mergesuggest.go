@@ -1,10 +1,13 @@
 package inspect
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"lossless/internal/projectkey"
 	"lossless/internal/store"
@@ -31,6 +34,9 @@ const (
 	mergeShare   = 0.8
 	mergeLocated = 0.5
 )
+
+// resolveWorkers is how many workspaces SuggestMerges resolves at once.
+const resolveWorkers = 8
 
 // SuggestMerges reads every record's workspace, resolves each workspace
 // as it is today and suggests a merge for each key whose records mostly
@@ -67,16 +73,38 @@ func SuggestMerges(st *store.Store, resolve func(string) string) ([]MergeSuggest
 		return nil, err
 	}
 
+	// Each distinct workspace is resolved once, a few at a time: resolving
+	// runs git, and a store can name hundreds of worktrees.
 	home, _ := os.UserHomeDir()
 	resolved := map[string]string{}
-	resolveWS := func(ws string) string {
-		if k, ok := resolved[ws]; ok {
-			return k
+	for _, cells := range by {
+		for _, c := range cells {
+			if c.ws != "" {
+				resolved[c.ws] = ""
+			}
 		}
-		k := resolveExisting(ws, home, resolve)
-		resolved[ws] = k
-		return k
 	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	work := make(chan string)
+	for i := 0; i < resolveWorkers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ws := range work {
+				k := resolveExisting(ws, home, resolve)
+				mu.Lock()
+				resolved[ws] = k
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, ws := range slices.Sorted(maps.Keys(resolved)) {
+		work <- ws
+	}
+	close(work)
+	wg.Wait()
+	resolveWS := func(ws string) string { return resolved[ws] }
 
 	var out []MergeSuggestion
 	for key, cells := range by {

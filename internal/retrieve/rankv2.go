@@ -40,6 +40,8 @@ const (
 	V2PathBonus   = 10.0 // per path key the record shares with the ask, in BM25 units
 	V2Hop         = 1.0  // no match of its own, but on a file the first hits named
 	V2RelativeCut = 0.2  // no shared file, and below this share of the best match: leave it out
+	V2GrowScore   = 30.0 // a record past the fifth packs only at this score or better
+	V2GrowCap     = 8    // and never more than this many pack
 )
 
 // RankerV2 reports whether this engine ranks with v2. It does unless v1
@@ -140,7 +142,7 @@ func packV2(cand []scored, limit int, net map[string]bool) []scored {
 			}
 			continue
 		}
-		if len(out) >= PackCap || belowCutV2(c, floor) {
+		if fullV2(c, len(out)) || belowCutV2(c, floor) {
 			continue
 		}
 		if diverseSkip(c, out, packedText) {
@@ -209,6 +211,21 @@ func cutV2(cs []scored) float64 {
 	return best * V2RelativeCut
 }
 
+// fullV2 reports whether the pack has no room for c. Five records always
+// have room. Up to three more pack when they match strongly: many asks
+// have more than five records worth reading (the best five labelled
+// records scored 7 to 8 of 10 where the pack scored 5 to 6.6), and the
+// score says which. Across the judged asks a record's score predicts its
+// label whatever its rank: under 15 four in five were not useful, over 60
+// three in four were clearly wanted. Records admitted this way were
+// judged as useful, on average, as the first five (docs/retrieval.md).
+//
+// The bar is in BM25 units, like the file bonus. BM25 grows with the
+// store, so a small store rarely reaches it and keeps packs of five.
+func fullV2(c scored, packed int) bool {
+	return packed >= V2GrowCap || (packed >= PackCap && c.score < V2GrowScore)
+}
+
 func belowCutV2(c scored, floor float64) bool {
 	return c.npath == 0 && c.score < floor
 }
@@ -222,7 +239,7 @@ func packSkipReasonV2(c scored, packed []scored, packedText [][]string, net map[
 		return "off-topic"
 	case twinV2(c, packed, packedText) >= 0:
 		return "diversity"
-	case len(packed) >= PackCap:
+	case fullV2(c, len(packed)):
 		return "pack-cap"
 	case belowCutV2(c, floor):
 		return "below-cut"

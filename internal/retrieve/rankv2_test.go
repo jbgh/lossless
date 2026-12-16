@@ -234,3 +234,48 @@ func TestPackV2VectorHitIsScaledToTheBestWordingMatch(t *testing.T) {
 		t.Fatalf("want LEX (30) NEAR (0.8×30) WEAK (10), FAR (0.1×30) cut, got %s", got)
 	}
 }
+
+// Five records always have room. A sixth to eighth pack only when they
+// match strongly, and a ninth never does.
+func TestPackV2GrowsPastFiveOnlyForStrongMatches(t *testing.T) {
+	texts := []string{
+		"Rate limiter lives in the middleware.",
+		"Shops close at dusk in the day loop.",
+		"The pixel font is used for the whole HUD.",
+		"Pagination cursors are opaque base64 strings.",
+		"Sorting falls back to the id column on a tie.",
+		"Uploads are capped at twenty megabytes per file.",
+		"The audit log keeps ninety days of entries.",
+		"Webhooks retry three times with a doubling delay.",
+		"Sessions expire after a week without activity.",
+		"Exports are written as newline-delimited JSON.",
+	}
+	build := func(scores ...float64) []scored {
+		var cs []scored
+		for i, s := range scores {
+			cs = append(cs, v2cand(string(rune('A'+i)), "decision", "remember", texts[i], s, 0))
+		}
+		return cs
+	}
+	// Weak matches past the fifth stay out.
+	if got := v2ids(packV2(build(60, 50, 45, 40, 35, 29, 28, 27), 100000, nil)); got != "A B C D E " {
+		t.Fatalf("weak tail: want five, got %s", got)
+	}
+	// Strong ones come in, up to eight.
+	if got := v2ids(packV2(build(90, 80, 70, 60, 50, 45, 40, 35, 33, 31), 100000, nil)); got != "A B C D E F G H " {
+		t.Fatalf("strong tail: want eight, got %s", got)
+	}
+	// The bar is on each record: the sixth passes, the seventh does not.
+	if got := v2ids(packV2(build(90, 80, 70, 60, 50, 30, 29.9), 100000, nil)); got != "A B C D E F " {
+		t.Fatalf("want six, got %s", got)
+	}
+	// The first five need no score: a small store's matches are all weak.
+	if got := v2ids(packV2(build(5, 4, 3, 2, 1.5, 1.2), 100000, nil)); got != "A B C D E " {
+		t.Fatalf("small store: want five, got %s", got)
+	}
+	// The token limit still holds.
+	one := estimateTokens(mustJSON(toHit(build(90)[0], false)))
+	if got := packV2(build(90, 80, 70, 60, 50, 45, 40, 35), one*6+one/2, nil); len(got) != 6 {
+		t.Fatalf("token limit: want six, got %s", v2ids(got))
+	}
+}

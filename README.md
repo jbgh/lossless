@@ -42,7 +42,7 @@ flowchart LR
 
 1. **Record.** Hooks copy every session file onto an append-only tape in `~/.lossless/raw`. The tape is kept even if the harness deletes its own copy.
 2. **Index.** lossless reads the tape and writes one-line records: what failed, what was decided, what rules were set, where work stopped. It also keeps everything you typed, word for word. The agent can add records of its own with `remember`. Each record points back to the part of the tape it came from.
-3. **Ask.** Before it changes anything, the agent calls `ask` with its goal and the files it is about to touch. It gets back the records that match best, at most five, plus warnings.
+3. **Ask.** Before it changes anything, the agent calls `ask` with its goal and the files it is about to touch. It gets back the records that match best, plus warnings: at most five, and up to three more when they match the goal strongly.
 
 Memory belongs to the repository (`owner/repo`), not to a model or a tool. Start in Claude Code, continue in Codex, and `ask` returns the same history.
 
@@ -161,7 +161,7 @@ What is on disk:
 ## What it is not
 
 - **Not a summarizer.** A summary throws the transcript away, and the failed path with it. lossless keeps the transcript.
-- **Not a dump.** An ask returns at most five records, not the log.
+- **Not a dump.** An ask returns five records, eight at most, not the log.
 - **Not automatic injection.** Nothing is pushed into the prompt. The agent has to call `ask`; `setup` installs the rule and the skill that tell it to.
 - **Not a hosted service.** There is no account and no cloud service of ours; a backup bucket is one you own.
 - **Not a general knowledge base.** It is memory for coding sessions on a repository.

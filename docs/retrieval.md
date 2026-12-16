@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [architecture](architecture.md) · [algorithm](algorithm.md) · [ask](ask.md)
 
-This is the read-path spec. [ask.md](ask.md) is the I/O contract. This file is how we pick the ≤5 records that go in `context`.
+This is the read-path spec. [ask.md](ask.md) is the I/O contract. This file is how we pick the records that go in `context`: five, and up to eight when more match strongly.
 
 Since 0.1.48 the default score and pack are [ranker v2](#ranker-v2-the-default), near the end of this file. The Jobs, Features, Score, Pack and eviction sections in between describe v1, which `LOSSLESS_RANKER=v1` still selects and which every HEAD ask uses.
 
@@ -297,7 +297,7 @@ Walk with **coverage, then score**:
 4. On a score tie, prefer the lower sim (uncovered type/path).
 5. Drop `score <= 0` after the first kept hit.
 6. **Diversity:** skip a record if its `claim_hash` or normalized text Jaccard to an already-packed hit is ≥ 0.8.
-7. Estimate tokens as `ceil(json_len / 4)` of the `AskHit` object. Stop when the next hit would exceed `limit_tokens` (default 1200) and at least one hit is packed.
+7. Estimate tokens as `ceil(json_len / 4)` of the `AskHit` object. Stop when the next hit would exceed `limit_tokens` (default 2000) and at least one hit is packed.
 8. Hard cap **5** hits.
 
 ### Warnings (first-class, not a side effect of rank)
@@ -325,6 +325,7 @@ Warnings must cite ids that appear in `context`. If you warn, the record is in `
 
 - **Score:** the raw BM25 of the ask's own words against the record (said ×0.8), plus 10 for each path key the record shares with the ask. A file's keys are its path and its base name, so a file in a directory named by the same path is worth 20, and one that only shares the file name, or sits in the repository root, 10. Words the session's earlier asks and opened records add to the lookup find candidates but are not scored, unless no record contains any of the ask's own words or it has none (a paths-only ask): then the session's words rank. With an embedder, the cosine times the ask's best BM25 is added. A record with no match of its own, on a file the first hits named, scores a flat 1.
 - **Pack:** in score order, newest first on a tie; near-duplicates are skipped as in v1, except that of two near-identical records of one type one is kept whichever scored higher: the one an agent wrote with `remember` over one picked up from a turn (which may not warn), otherwise the newer. A record with no shared file is left out when it scores under 20% of the best match (measured with the file bonus taken out). There is no reserved failed slot, no cap per type (said records included), no rescue pass, no conflict or invalidation drop, and the recent-failed net is never offered.
+- **More than five:** five records always have room. A sixth, seventh and eighth pack when each scores at least 30 (`V2GrowScore`), inside the token limit. The bar is in BM25 units like the file bonus; BM25 grows with the store, so a small store rarely reaches it and keeps packs of five.
 - **Warnings:** the prior-failed and standing-constraint lines, on packed records only. No recurrence warning. `[verify]` is set by statting the packed records' files.
 
 A said record's BM25 comes from its own index, which is smaller than the typed one in a new store. Its scores are then low next to a typed record's, and on-topic said records can fall under the 20% cut until the store has grown.
@@ -341,6 +342,17 @@ Measured on two sets of real asks, every returned record labelled 0–2 by two b
 | Warnings per ask (A / B) | 2.5 / 2.1 | 1.4 / 1.5 | | 0.6 / 0.75 |
 
 The first v2 scaled each lexical route to its best hit and added 1 + 0.5×Jaccard for a shared file, a ×1.35 boost for remembered records, recency and staleness; the plain baseline is raw BM25 plus ten per shared file, top five, outside the pipeline. v2 as shipped is better than v1 on 64 of the 100 asks and worse on 17 (mean difference +1.21, 95% interval +0.91 to +1.51). Against the first v2 it is +0.40 (+0.18 to +0.62), and against the plain baseline +0.26 (+0.06 to +0.47): ahead on set A, level on set B. A file bonus of 0 scored 5.00 / 6.35 and a bonus of 30 scored 4.76 / 6.42. Taking every turn-extracted failed, decision, state and constraint record out of the store changed the score by −0.06 (−0.18 to +0.07): with relevance order they rarely reach the pack, so removing them gains nothing. The best five labelled records per ask would score 7.0 and 7.8.
+
+**More than five records.** Every good record the judges saw was already a candidate; what the pack of five lost, it lost to the cap, and three in five of the clearly wanted records it left out were in asks whose pack had no weak record to give up. The score says which records past the fifth are worth the room: pooled over the judged asks, a record scoring under 15 was not useful four times in five, and one scoring over 60 was clearly wanted three times in four, whatever its rank. Scaling the score to the ask (dividing by what a perfect match would score) predicted worse than the raw score. So up to three more records pack when each scores at least 30. Measured on sets A and B and on a third set, C: 40 November asks drawn after this rule was chosen, labelled the same way.
+
+| | five records | five, up to eight when strong | eight always |
+|---|---|---|---|
+| Records per ask (A / B / C) | 4.97 / 4.92 / 4.83 | 6.10 / 6.67 / 6.20 | 7.92 / 7.75 / 7.47 |
+| Clearly wanted records per ask | 1.70 / 2.62 / 2.05 | 1.95 / 3.30 / 2.55 | 2.17 / 3.38 / 2.62 |
+| Mean label of a returned record | 1.01 / 1.34 / 1.13 | 1.02 / 1.31 / 1.13 | 0.92 / 1.21 / 1.01 |
+| Records labelled not useful | 24% / 11% / 24% | 22% / 11% / 21% | 27% / 15% / 27% |
+
+On set C the gated form returns half a clearly wanted record more per ask than five records do (sum of labels +1.56, 95% interval +0.99 to +2.19; no ask got worse), and a returned record is as useful on average as before; eight always returns a little more still, but about a third of the records it adds are not useful. A stricter relative cut (30% to 60% of the best match) removed almost nothing, and an absolute floor of 15 helped set A and cost set C, so neither is in. On set C, v1 scored 4.33, the plain baseline 5.53 and five-record v2 5.46.
 
 The warnings were judged the same way. Under v1, 26% of the failed records a warning cited were useful for the goal and 42% were beside the point; under v2 it is 59% and 13%, with the same rule for which packed record warns. The recurrence warning's quoted rule was useful on 7% of its 85 firings and beside the point on 79%.
 

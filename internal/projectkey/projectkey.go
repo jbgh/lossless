@@ -1,6 +1,7 @@
 package projectkey
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var looseOrigin = regexp.MustCompile(`[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?$`)
@@ -102,12 +104,20 @@ func gitBinary() string {
 	return ""
 }
 
+// gitTimeout bounds one git call.
+const gitTimeout = 5 * time.Second
+
 func gitOutput(cwd string, args ...string) string {
 	bin := gitBinary()
 	if bin == "" {
 		return ""
 	}
-	cmd := exec.Command(bin, append([]string{"-C", cwd}, args...)...)
+	// Both callers ask a local question (the origin URL, the checkout
+	// root). A git that hangs, on a dead network mount say, must not hold
+	// an ask or a doctor run with it.
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, append([]string{"-C", cwd}, args...)...)
 	cmd.Env = os.Environ()
 	out, err := cmd.Output()
 	if err != nil {
