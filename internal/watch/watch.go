@@ -121,6 +121,10 @@ func (w *Watcher) discover(opts Options, known []store.Session) []Target {
 		if s.Harness == "claude" && claudeSubagentDump(s.JSONL) {
 			continue
 		}
+		// hook-omp stored these before it learned to skip them.
+		if s.Harness == "omp" && harness.OmpArtifactPath(s.JSONL) {
+			continue
+		}
 		add(Target{JSONL: s.JSONL, Harness: s.Harness, SessionID: s.SessionID, Workspace: s.Workspace, Project: s.Project})
 	}
 	if opts.GrokRoot != "" {

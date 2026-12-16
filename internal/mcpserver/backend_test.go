@@ -1,11 +1,15 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"lossless/internal/claim"
 	"lossless/internal/retrieve"
@@ -99,6 +103,38 @@ func TestHTTPBackendUnreachable(t *testing.T) {
 	b := HTTP{BaseURL: "http://127.0.0.1:1"}
 	_, err := b.Ask(retrieve.Request{Project: "acme/api"})
 	if err == nil || !strings.Contains(err.Error(), "not reachable") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+// A slow daemon is not a missing one. Telling the agent to start it invites
+// a second daemon, and the remember it gave up on is usually stored.
+func TestHTTPBackendTimeoutSaysBusy(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	b := HTTP{BaseURL: srv.URL, Client: &http.Client{Timeout: 50 * time.Millisecond}}
+	_, err := b.Remember(claim.Record{Type: "failed", Text: "x", ProjectKey: "acme/api"})
+	if err == nil || strings.Contains(err.Error(), "lossless serve") || !strings.Contains(err.Error(), "may already be stored") {
+		t.Fatalf("remember err=%v", err)
+	}
+	_, err = b.Ask(retrieve.Request{Project: "acme/api"})
+	if err == nil || strings.Contains(err.Error(), "lossless serve") || strings.Contains(err.Error(), "stored") {
+		t.Fatalf("ask err=%v", err)
+	}
+}
+
+// A connect that times out reached nothing: the daemon is not running there
+// and nothing was stored.
+func TestHTTPBackendDialTimeoutIsUnreachable(t *testing.T) {
+	b := HTTP{BaseURL: "http://127.0.0.1:7432", Client: &http.Client{Transport: &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}
+		},
+	}}}
+	_, err := b.Remember(claim.Record{Type: "failed", Text: "x", ProjectKey: "acme/api"})
+	if err == nil || !strings.Contains(err.Error(), "not reachable") || strings.Contains(err.Error(), "stored") {
 		t.Fatalf("err=%v", err)
 	}
 }

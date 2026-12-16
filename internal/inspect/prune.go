@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"lossless/internal/claim"
+	"lossless/internal/harness"
 	"lossless/internal/projectkey"
 	"lossless/internal/retrieve"
 	"lossless/internal/store"
@@ -61,6 +62,9 @@ func Prune(st *store.Store, project string) (PruneResult, error) {
 		}
 	}
 	if err := dropEventStreamSessions(st, key, sess, &out); err != nil {
+		return out, err
+	}
+	if err := retireOmpSubagentSessions(st, key, sess, &out); err != nil {
 		return out, err
 	}
 	if err := dropFixtureClaims(st, key, &out); err != nil {
@@ -196,6 +200,45 @@ func dropEventStreamSessions(st *store.Store, key string, sess []store.Session, 
 			}
 			out.DroppedRecords++
 		}
+		if err := st.DeleteSession(s.JSONL); err != nil {
+			return err
+		}
+		out.DroppedSessions++
+	}
+	return nil
+}
+
+// retireOmpSubagentSessions retires the claims read from omp subagent
+// transcripts, which versions before 0.1.49 stored as sessions, and drops
+// the session rows (backfill reads only tapes of sessions on record). A
+// record the subagent wrote with remember is its own and stays.
+func retireOmpSubagentSessions(st *store.Store, key string, sess []store.Session, out *PruneResult) error {
+	var subs []store.Session
+	ids := map[string]bool{}
+	for _, s := range sess {
+		if (key != "" && s.Project != key) || s.Harness != "omp" || !harness.OmpArtifactPath(s.JSONL) {
+			continue
+		}
+		subs = append(subs, s)
+		ids[s.SessionID] = true
+	}
+	if len(subs) == 0 {
+		return nil
+	}
+	recs, err := activeFor(st, key)
+	if err != nil {
+		return err
+	}
+	for _, r := range recs {
+		if !ids[r.SessionID] || r.Harness != "omp" || r.Source == "remember" {
+			continue
+		}
+		if err := st.Supersede(r.ID); err != nil {
+			return err
+		}
+		out.SupersededNoise++
+	}
+	for _, s := range subs {
 		if err := st.DeleteSession(s.JSONL); err != nil {
 			return err
 		}

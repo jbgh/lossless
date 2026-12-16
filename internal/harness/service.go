@@ -152,6 +152,8 @@ func launchdPlist(exe, dataHome, url, token string) []byte {
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>KeepAlive</key>
   <dict>
     <key>SuccessfulExit</key>

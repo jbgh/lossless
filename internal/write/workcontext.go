@@ -7,27 +7,42 @@ import (
 	"unicode/utf8"
 
 	"lossless/internal/claim"
+	"lossless/internal/gate"
 )
 
 const (
+	// The tail grows until it holds something the user typed: one
+	// bookkeeping line can fill the first window, and an unattended
+	// stretch runs to a megabyte or two.
 	compactTailBytes = 256 << 10
+	compactTailMax   = 4 << 20
 	compactGoalRunes = 280
 	compactPathCap   = 12
 	compactMsgCap    = 8
 )
 
 // CompactWorkContext reads the tail of owned raw (not the live harness
-// file) and returns the last human user line plus paths on the last few
-// turns. ParseJSONL already normalized the line. Skips own ask payloads.
-// Not a search string.
+// file) and returns the last line the user typed plus paths on the last few
+// turns. ParseJSONL already normalized the line. Skips own ask payloads and
+// turns a harness wrote in the user's slot. Not a search string.
 func CompactWorkContext(jsonl string) (goal string, paths []string) {
 	if jsonl == "" {
 		return "", nil
 	}
-	tail, base := readTail(jsonl, compactTailBytes)
-	if tail == "" {
-		return "", nil
+	for size := int64(compactTailBytes); ; size *= 4 {
+		tail, base := readTail(jsonl, size)
+		if tail != "" {
+			goal, paths = workContext(tail, base)
+		}
+		// base is 0 once the window reaches the start of the tape (or
+		// the tape could not be read).
+		if goal != "" || base == 0 || size >= compactTailMax {
+			return goal, paths
+		}
 	}
+}
+
+func workContext(tail string, base int64) (goal string, paths []string) {
 	msgs, _ := ParseJSONL(tail, base)
 	n := 0
 	for i := len(msgs) - 1; i >= 0; i-- {
@@ -35,7 +50,7 @@ func CompactWorkContext(jsonl string) (goal string, paths []string) {
 		if m.Skip {
 			continue
 		}
-		if goal == "" && m.Role == "user" {
+		if goal == "" && m.Role == "user" && !gate.MachineTurn(m.Text) {
 			goal = oneLine(m.Text, compactGoalRunes)
 		}
 		if n < compactMsgCap {

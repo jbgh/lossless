@@ -236,3 +236,40 @@ func TestOmpSkillAndRuleDests(t *testing.T) {
 		t.Fatalf("rule dest %q want %q", got, want)
 	}
 }
+
+// Only a subagent's transcript carries a `session_init` entry (its brief,
+// tools, and agent name), so that entry tells it apart from a main tape
+// whatever the file is called and wherever it sits.
+func TestOmpSubagentTape(t *testing.T) {
+	dir := t.TempDir()
+	const id = "01a27cd8-29bd-769c-bb68-dda5ea40c337"
+	const stem = "2026-12-16T03-14-22-782Z_01a27cd8-09be-73fa-9121-38dd44da2226"
+	model := `{"type":"model_change","id":"a","parentId":null}`
+	init := `{"type":"session_init","id":"b","parentId":"a","systemPrompt":["` + strings.Repeat("x", 128*1024) + `"],"task":"review"}`
+	user := `{"type":"message","id":"c","message":{"role":"user","content":[{"type":"text","text":"go"}]}}`
+	quoted := `{"type":"message","id":"d","message":{"role":"user","content":[{"type":"text","text":"\"type\":\"session_init\""}]}}`
+	cases := []struct {
+		name  string
+		path  string
+		lines []string
+		want  bool
+	}{
+		{"main tape", filepath.Join(dir, "b", stem+".jsonl"), []string{model, user}, false},
+		{"main tape under a custom name", filepath.Join(dir, "notes", "work.jsonl"), []string{model, user}, false},
+		{"main tape that quotes the entry", filepath.Join(dir, "notes", "quote.jsonl"), []string{model, quoted, init}, false},
+		{"subagent in the artifact directory", filepath.Join(dir, "b", stem, "Explore.jsonl"), []string{model, init, user}, true},
+		{"nested subagent", filepath.Join(dir, "b", stem, "Explore", "Explore.Map.jsonl"), []string{model, init, user}, true},
+		// omp's /tan copies the parent's messages in front of session_init.
+		{"fork under a custom-named session", filepath.Join(dir, "notes", "work", "Tan.jsonl"), []string{model, user, init}, true},
+		{"subagent of a session with no file", filepath.Join(dir, "omp-task-15f6110af4b54026", "Ping.jsonl"), []string{model, init, user}, true},
+	}
+	for _, c := range cases {
+		writeOmpSession(t, c.path, id, "/w", c.lines...)
+		if got := OmpSubagentTape(c.path); got != c.want {
+			t.Errorf("%s: OmpSubagentTape = %v want %v", c.name, got, c.want)
+		}
+	}
+	if OmpSubagentTape(filepath.Join(dir, "gone.jsonl")) {
+		t.Error("a missing file is not a subagent tape")
+	}
+}

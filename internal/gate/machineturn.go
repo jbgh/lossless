@@ -27,7 +27,7 @@ var (
 	// "/tmp is full again, clean it up".
 	slashCommandRE = regexp.MustCompile(`^/[a-z][\w:-]*(?:\s+\S+){0,2}\s*$`)
 	briefYouAreRE  = regexp.MustCompile(`^you are (?:a|an|one of|reviewing|implementing|auditing)\b`)
-	stoppedRE      = regexp.MustCompile(`^\d+ background agents? (?:was|were) stopped by the user`)
+	stoppedRE      = regexp.MustCompile(`^(?:\d+ background agents? (?:was|were)|background agent ".{1,300}" was) stopped by the user`)
 )
 
 // The four marks of a brief one agent writes for another. People typing

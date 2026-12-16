@@ -118,6 +118,11 @@ stale constraints  1 decayed, not superseded — retire with: lossless supersede
 
 A superseded record leaves the listing. Its row and text stay either way.
 
+Apart from that listing, the sweep does retire what lossless should not have
+stored: extract noise, test sessions, and the claims versions before 0.1.49
+read from omp subagent transcripts. A record written with `remember` in a
+subagent stays.
+
 ## Recurrence warnings
 
 A recurrence warning needs a constraint in its cluster. A decayed constraint

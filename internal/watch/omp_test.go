@@ -62,6 +62,17 @@ func TestDiscoverAndTickOmpSessions(t *testing.T) {
 		t.Fatalf("omp target %+v", omp[0])
 	}
 
+	// A store that already lists the subagent (hook-omp used to send them)
+	// does not bring it back; a custom-named session stays watched.
+	custom := filepath.Join(home, "work.jsonl")
+	known := Discover(Options{}, []store.Session{
+		{JSONL: artifact, SessionID: "sub", Harness: "omp", Workspace: ws},
+		{JSONL: custom, SessionID: "custom", Harness: "omp", Workspace: ws},
+	})
+	if len(known) != 1 || known[0].JSONL != custom {
+		t.Fatalf("known omp targets %+v", known)
+	}
+
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

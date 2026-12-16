@@ -55,3 +55,30 @@ func TestCompactWorkContextMissingFile(t *testing.T) {
 		t.Fatalf("goal=%q paths=%v", goal, paths)
 	}
 }
+
+// After a compact, Claude Code writes hundreds of KB of bookkeeping on the
+// tape, and a long unattended stretch puts the last thing the user typed
+// well over a megabyte back. The goal is still what they typed, not a
+// harness notice that came later and not nothing.
+func TestCompactWorkContextReachesPastBookkeeping(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "chat.jsonl")
+	filler := `{"type":"data-flow-records","v":1,"records":["` + strings.Repeat("x", 300<<10) + `"]}`
+	body := strings.Join([]string{
+		`{"type":"user","message":{"role":"user","content":"finish the streaming pipeline in infra/edge/worker.ts"}}`,
+		filler, filler, filler, filler, filler,
+		`{"type":"user","message":{"role":"user","content":"Background agent \"Edge\" was stopped by the user."}}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`,
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Deployed infra/edge/route.ts."}]}}`,
+		filler,
+	}, "\n") + "\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	goal, paths := CompactWorkContext(p)
+	if !strings.Contains(goal, "finish the streaming pipeline") {
+		t.Fatalf("goal=%q", goal)
+	}
+	if !strings.Contains(strings.Join(paths, " "), "infra/edge/route.ts") {
+		t.Fatalf("paths=%v", paths)
+	}
+}

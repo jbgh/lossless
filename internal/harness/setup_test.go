@@ -336,3 +336,12 @@ func TestSetupRequiresHomes(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// With no ProcessType launchd throttles a job's CPU and disk I/O. Agents
+// wait on this daemon in the middle of a turn.
+func TestLaunchdPlistIsNotThrottled(t *testing.T) {
+	plist := string(launchdPlist("/opt/lossless", "/home/u/.lossless", "", ""))
+	if !strings.Contains(plist, "<key>ProcessType</key>\n  <string>Interactive</string>") {
+		t.Fatalf("no ProcessType:\n%s", plist)
+	}
+}

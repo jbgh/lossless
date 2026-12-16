@@ -13,6 +13,7 @@ func TestMachineTurn(t *testing.T) {
 		"This session is being continued from a previous conversation.",
 		"You are one of five parallel reviewers.",
 		"2 background agents were stopped by the user: \"A\", \"B\".",
+		"Background agent \"Fix the time zone (#4872)\" was stopped by the user.",
 		`"Reply with exactly: OK"`,
 		"▣ DCP | ~3.2K tokens removed, 14 tool outputs pruned",
 		// two marks of a brief, at a brief's length: an absolute path and

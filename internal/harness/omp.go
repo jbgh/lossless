@@ -124,6 +124,56 @@ func OmpSessionFile(path string) bool {
 	return ompStamp.MatchString(stem[:i])
 }
 
+// OmpArtifactPath reports a file in a session's artifact directory (named
+// after the session, with the session's own tape beside it; a subagent's
+// subagents get one the same way) or in the temp directory omp gives the
+// subagents of a session it does not save. It costs at most one stat, so
+// the watcher can afford it on every tick.
+func OmpArtifactPath(path string) bool {
+	dir := filepath.Dir(path)
+	base := filepath.Base(dir)
+	if strings.HasPrefix(base, "omp-task-") || OmpSessionFile(base+".jsonl") {
+		return true
+	}
+	fi, err := os.Stat(dir + ".jsonl")
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// OmpSubagentTape reports a subagent's transcript. omp loads extensions in
+// its subagents, so their events reach hook-omp with their own session id
+// and file, and the file opens with the parent agent's brief in the user's
+// slot. The path usually tells; otherwise the `session_init` entry does,
+// which omp writes before a subagent's first message and never in a main
+// tape. (A /tan fork has the parent's messages first; its path tells.)
+func OmpSubagentTape(path string) bool {
+	if OmpArtifactPath(path) {
+		return true
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	// session_init holds the whole system prompt on one line.
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for i := 0; i < 32 && sc.Scan(); i++ {
+		var o struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(sc.Bytes(), &o) != nil {
+			continue
+		}
+		switch o.Type {
+		case "session_init":
+			return true
+		case "message":
+			return false
+		}
+	}
+	return false
+}
+
 // LocateOmp finds the session tape: the hook's transcript_path when omp
 // gives us one, else the cwd bucket, else any file naming that session id.
 func LocateOmp(transcript, sessionID, cwd string) Locate {

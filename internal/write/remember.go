@@ -22,11 +22,29 @@ func RememberRefused(rec claim.Record) bool {
 	return redact.ShouldDropClaim(probe, redact.FilterPaths(rec.Paths))
 }
 
+// rememberType maps what a caller sent to a kind the store knows. MCP
+// clients do not enforce the schema's enum. "said" is not accepted: it
+// means the user's own words, and only catch-up, reading a tape, knows those.
+func rememberType(sent string) (string, error) {
+	switch t := strings.ToLower(strings.TrimSpace(sent)); t {
+	case "failed", "decision", "constraint", "state", "thread":
+		return t, nil
+	case "rule", "preference":
+		return "constraint", nil
+	}
+	return "", fmt.Errorf("unknown type %q: use constraint (a rule or preference), decision, failed (an approach that failed and why), state, or thread", sent)
+}
+
 func Remember(st *store.Store, rec claim.Record) (CatchUpResult, error) {
 	var out CatchUpResult
 	if rec.Text == "" || rec.Type == "" {
 		return out, fmt.Errorf("type and text required")
 	}
+	typ, err := rememberType(rec.Type)
+	if err != nil {
+		return out, err
+	}
+	rec.Type = typ
 	// A harness-stamped session id locates the session the watcher already
 	// indexed (harness, workspace, project), so a remember the model sent
 	// without a workspace_root still books to the right project and keeps

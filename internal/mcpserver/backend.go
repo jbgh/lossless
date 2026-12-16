@@ -3,8 +3,10 @@ package mcpserver
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -143,6 +145,17 @@ func (h HTTP) roundTrip(method, path string, body any, dest any) error {
 		req.Header.Set("Authorization", "Bearer "+h.Token)
 	}
 	res, err := h.client().Do(req)
+	// A timeout after the connection was made: the daemon is there.
+	var ne net.Error
+	var op *net.OpError
+	dialing := errors.As(err, &op) && op.Op == "dial"
+	if errors.As(err, &ne) && ne.Timeout() && !dialing {
+		msg := fmt.Sprintf("lossless daemon at %s is running but did not answer in time", base)
+		if method == http.MethodPost && path == "/v1/remember" {
+			return fmt.Errorf("%s; the record may already be stored, and sending it once more is safe", msg)
+		}
+		return fmt.Errorf("%s; try once more", msg)
+	}
 	if err != nil {
 		return fmt.Errorf("lossless daemon not reachable at %s (%v). Start it with: lossless serve", base, err)
 	}

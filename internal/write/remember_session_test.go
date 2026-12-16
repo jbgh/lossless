@@ -159,3 +159,30 @@ func TestRememberSentinelSessionIDIgnored(t *testing.T) {
 		t.Fatalf("sentinel id filled identity: %v", err)
 	}
 }
+
+// MCP clients do not enforce the schema's enum, so agents sent "rule" and
+// "lesson" and the records were stored under kinds nothing else knows: a
+// rule that never warns. A rule is a constraint; anything else is refused
+// with the list, which agents act on.
+func TestRememberChecksType(t *testing.T) {
+	st := tmpStore(t)
+	remember := func(typ string) (CatchUpResult, error) {
+		return Remember(st, claim.Record{Type: typ, Text: "Keep the " + typ + " gate read-only.", ProjectKey: "acme/api"})
+	}
+	for sent, want := range map[string]string{
+		"rule": "constraint", "Constraint": "constraint", "decision": "decision", "failed": "failed", "state": "state", "thread": "thread",
+	} {
+		out, err := remember(sent)
+		if err != nil {
+			t.Fatalf("%s: %v", sent, err)
+		}
+		if got, _ := st.Get(out.IDs[0]); got.Type != want {
+			t.Errorf("%s stored as %q, want %q", sent, got.Type, want)
+		}
+	}
+	for _, sent := range []string{"lesson", "said"} {
+		if _, err := remember(sent); err == nil || !strings.Contains(err.Error(), "constraint") {
+			t.Errorf("%s: err=%v, want a refusal that lists the types", sent, err)
+		}
+	}
+}

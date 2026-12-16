@@ -42,7 +42,16 @@ func (e Engine) maybeCatchUp(req Request) {
 	e.catchUpStoredWorkspace(req)
 }
 
+// subagentTape reports a stored row for an omp subagent's transcript, which
+// versions before 0.1.49 indexed as a session. It is not read any further.
+func subagentTape(s store.Session) bool {
+	return s.Harness == "omp" && harness.OmpArtifactPath(s.JSONL)
+}
+
 func (e Engine) catchUpKnown(req Request, sess store.Session) {
+	if subagentTape(sess) {
+		return
+	}
 	fi, err := os.Stat(sess.JSONL)
 	if err != nil || e.Store.Cursor(sess.JSONL) == fi.Size() {
 		return
@@ -165,7 +174,7 @@ func (e Engine) catchUpStoredWorkspace(req Request) {
 			break
 		}
 		delta, skip := storedCatchUpDelta(e.Store, s.JSONL)
-		if skip {
+		if skip || subagentTape(s) {
 			continue
 		}
 		if copied+delta > catchUpStoredMaxDeltaBytes && n > 0 {

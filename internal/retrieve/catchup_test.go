@@ -667,3 +667,35 @@ func TestAskPackHasExcerpt(t *testing.T) {
 		t.Fatalf("jose missed %+v", out.Context)
 	}
 }
+
+// Session rows for omp subagents outlive the version that stored them. An
+// ask must not read the rest of such a tape: its user turn is the parent
+// agent's brief.
+func TestAskCatchUpSkipsOmpSubagentTapes(t *testing.T) {
+	const stem = "2026-12-16T03-14-22-782Z_01a27cd8-09be-73fa-9121-38dd44da2226"
+	dir := filepath.Join(t.TempDir(), "bucket", stem)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tape := filepath.Join(dir, "Explore.jsonl")
+	line := `{"type":"message","id":"c","message":{"role":"user","content":[{"type":"text","text":"Always keep the Redis limiter in-process, never shared."}]}}` + "\n"
+	if err := os.WriteFile(tape, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.UpsertSession(store.Session{JSONL: tape, SessionID: "sub", Harness: "omp", Workspace: dir, Project: "acme/api"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sid := range []string{"", "sub"} {
+		if _, err := Ask(st, Request{Project: "acme/api", Goal: "Redis limiter", SessionID: sid}); err != nil {
+			t.Fatal(err)
+		}
+		if c := st.Cursor(tape); c != 0 {
+			t.Fatalf("sid=%q: read %d bytes of a subagent tape", sid, c)
+		}
+	}
+}

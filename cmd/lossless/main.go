@@ -931,6 +931,12 @@ func runHookOmp() int {
 	if _, err := os.Stat(loc.JSONL); err != nil {
 		return 0
 	}
+	// omp runs this extension in its subagents too. The watcher skips their
+	// transcripts; so does the hook. Their ask and remember calls arrive
+	// over MCP and are unaffected.
+	if harness.OmpSubagentTape(loc.JSONL) {
+		return 0
+	}
 	source := hookSource(ev.HookEvent, "turn")
 	write.SubmitCatchUp(write.CatchUpRequest{
 		JSONL: loc.JSONL, WorkspaceRoot: ws, Harness: "omp",

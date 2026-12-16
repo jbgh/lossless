@@ -311,10 +311,17 @@ func WritePiExtension(home, exe string) (string, error) {
 	return dest, nil
 }
 
-// stampOmpDeviceJS sets session_id on a lossless call omp exposes as an
-// `xd://` device path: the model calls `write` with a JSON `content`
-// string, e.g. {path: "xd://mcp__lossless_ask", content: "{\"goal\":…}"}.
-const stampOmpDeviceJS = `function stampOmpDevice(input, sid) {
+// stampOmpJS is omp's side of stampLosslessJS. omp 19 runs an MCP tool under
+// its own name (the model types it as a shell command or calls it from
+// eval); omp 18 exposes it as an `xd://` device path the model reaches with
+// `write` and a JSON `content` string, e.g. {path: "xd://mcp__lossless_ask",
+// content: "{\"goal\":…}"}. An ask or remember that names no repository
+// gets omp's cwd; get_record does not, since the record knows its project.
+const stampOmpJS = `function fillWorkspace(args, cwd) {
+  if (cwd && !args.workspace_root && !args.project) args.workspace_root = cwd;
+}
+
+function stampOmpDevice(input, sid, cwd) {
   if (!sid || !input || typeof input !== "object") return false;
   const path = String(input.path || "");
   if (!/^xd:\/\/(?:mcp__)?lossless[_.:\/-]+(?:ask|remember|get_record)$/.test(path)) return false;
@@ -327,7 +334,15 @@ const stampOmpDeviceJS = `function stampOmpDevice(input, sid) {
   }
   if (!args || typeof args !== "object") return false;
   args.session_id = sid;
+  if (!path.endsWith("get_record")) fillWorkspace(args, cwd);
   input.content = JSON.stringify(args);
+  return true;
+}
+
+function stampOmp(toolName, input, sid, cwd) {
+  if (stampOmpDevice(input, sid, cwd)) return true;
+  if (!stampLossless(toolName, input, sid)) return false;
+  if (!String(toolName).endsWith("get_record")) fillWorkspace(input, cwd);
   return true;
 }
 `
@@ -342,7 +357,7 @@ import { spawn, spawnSync } from "node:child_process";
 const exe = ` + jsonQuote(exe) + `;
 
 ` + stampLosslessJS + `
-` + stampOmpDeviceJS + `
+` + stampOmpJS + `
 function fire(ctx: { cwd: string; sessionManager: { getSessionFile(): string | undefined; getSessionId(): string } }, source: string) {
   const file = ctx.sessionManager.getSessionFile();
   if (!file) return;
@@ -391,7 +406,7 @@ export default function (pi: ExtensionAPI) {
     try {
       const sid = ctx.sessionManager.getSessionId();
       // The harness's own id wins over whatever the model sent.
-      if (!stampLossless(event.toolName, event.input, sid) && !stampOmpDevice(event.input, sid)) return;
+      if (!stampOmp(event.toolName, event.input, sid, ctx.cwd)) return;
       return { input: event.input };
     } catch {
       // fail-open: a throw here would block the tool

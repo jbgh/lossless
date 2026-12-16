@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`ask` returns up to eight records when more than five match the goal strongly.** Many asks have more than five records worth reading, and the limit of five was hiding them. Five still come back as before; a sixth to eighth are added only when each matches strongly. On three sets of real asks labelled by blind judges this returns 0.25 to 0.7 more clearly useful records per ask, and a returned record is as useful on average as before. An answer is about a third longer on a large store; a small store keeps answers of five. The default `limit_tokens` goes from 1200 to 2000 to make room; an ask that sends its own limit keeps it.
+- **`lossless doctor` checks for a split repository about four times faster,** and a `git` call that hangs is given up on after five seconds instead of holding an ask or a doctor run.
+- **An omp subagent's transcript is no longer read as a session.** omp runs the lossless extension inside its subagents, so each one sent its own transcript, which opens with the parent agent's brief in the user's slot. Lines of the brief were stored as the user's rules and the user's own words. The watcher already skipped these files; now the hook does too. A subagent's own `ask` and `remember` calls still work and are still kept. `lossless inspect --prune` retires what was already stored from them.
+- **In omp, a `remember` or `ask` that names no repository uses omp's working directory** instead of failing with "project or workspace_root required". Run `lossless setup` to refresh the extension.
+- **After a compact, the checkout file usually has a goal again.** It is built from the last thing you typed, but Claude Code now writes a large bookkeeping line right after each compact, which filled the part of the tape lossless looked at, and harness notices counted as typing. Replayed on real compacts, a goal is found about three times in four, up from one in six.
+- **`remember` checks the record type.** Clients do not enforce the list of types, so records were stored as "rule" or "lesson", which nothing else recognizes. "rule" and "preference" now become a constraint; any other unknown type is refused with the list. An agent can also no longer store a record as the user's own words.
+- **A slow daemon is no longer reported as a missing one.** A call that times out now says the daemon is running and, for `remember`, that the record may already be stored, instead of telling the agent to start a second daemon.
+- **On macOS the daemon no longer runs as a throttled background job.** launchd limits the CPU and disk I/O of a job that does not say what it is, and the daemon is what an agent waits on mid-turn. Run `lossless setup` to refresh the service.
+- **"Background agent … was stopped by the user" is no longer kept as something the user said.**
+
 ## 0.1.48 — 2026-11-24
 
 - **`ask` returns the records that match the goal best.** Records used to be picked by kind: a failure first, then at most two of each kind, then several rescue steps. Now they come back in order of how well their words match the goal, plus a bonus for each file they share with the ask. On 100 real asks whose every returned record was labelled by two blind judges, the answers went from 4.0 to 5.0 (of 10) on one set and from 5.2 to 6.6 on a second set the change had never seen; 64 answers got better and 17 got worse. Records judged not useful fell from about a third to about a fifth. `LOSSLESS_RANKER=v1` in the service's environment brings the old order back for this release.

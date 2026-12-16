@@ -488,3 +488,46 @@ func TestPruneProjectDoesNotTouchOtherProjects(t *testing.T) {
 		t.Fatalf("other project was pruned %+v %v", other, ok)
 	}
 }
+
+// Versions before 0.1.49 stored omp's subagent transcripts as sessions and
+// the parent agent's brief as the user's rules. Prune retires what was read
+// from them and drops the session rows, so backfill does not read the tapes
+// again. What a subagent chose to remember stays, and so does the main
+// session.
+func TestPruneRetiresOmpSubagentSessions(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	main := "/Users/jay/.omp/agent/sessions/-dev-api/2026-12-16T03-14-22-782Z_01a27cd8-09be-73fa-9121-38dd44da2226"
+	for sid, jsonl := range map[string]string{"main": main + ".jsonl", "sub": filepath.Join(main, "Explore.jsonl")} {
+		if err := st.UpsertSession(store.Session{JSONL: jsonl, SessionID: sid, Harness: "omp", Workspace: "/Users/jay/dev/api", Project: "acme/api"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := func(id, sid, source, text string) {
+		t.Helper()
+		if _, err := st.WriteClaim(claim.Record{ID: id, Type: "constraint", ProjectKey: "acme/api", Text: text,
+			CreatedAt: "2026-12-01T00:00:00Z", SessionID: sid, Status: "active", Source: source, Harness: "omp"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec("BRIEF", "sub", "turn", "Always keep the Redis limiter in-process in src/auth.ts.")
+	rec("SAVED", "sub", "remember", "Never log session tokens from src/session.ts.")
+	rec("MAIN", "main", "turn", "Always use jose instead of jsonwebtoken in src/edge.ts.")
+	if _, err := Prune(st, "acme/api"); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"BRIEF": "superseded", "SAVED": "active", "MAIN": "active"} {
+		if got, _ := st.Get(id); got.Status != want {
+			t.Errorf("%s: status %q, want %q", id, got.Status, want)
+		}
+	}
+	if _, ok := st.SessionByID("sub"); ok {
+		t.Error("subagent session row kept")
+	}
+	if _, ok := st.SessionByID("main"); !ok {
+		t.Error("main session row dropped")
+	}
+}
