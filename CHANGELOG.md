@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`lossless update` and `setup` no longer print "load service: exit status 5" on macOS.** They loaded the new service before launchd had finished unloading the old one. They now wait for it.
+
 ## 0.1.49 — 2026-12-15
 
 - **`ask` returns up to eight records when more than five match the goal strongly.** Many asks have more than five records worth reading, and the limit of five was hiding them. Five still come back as before; a sixth to eighth are added only when each matches strongly. On three sets of real asks labelled by blind judges this returns 0.25 to 0.7 more clearly useful records per ask, and a returned record is as useful on average as before. An answer is about a third longer on a large store; a small store keeps answers of five. The default `limit_tokens` goes from 1200 to 2000 to make room; an ask that sends its own limit keeps it.

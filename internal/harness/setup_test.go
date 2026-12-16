@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSetupWritesHooksAndMCP(t *testing.T) {
@@ -343,5 +345,26 @@ func TestLaunchdPlistIsNotThrottled(t *testing.T) {
 	plist := string(launchdPlist("/opt/lossless", "/home/u/.lossless", "", ""))
 	if !strings.Contains(plist, "<key>ProcessType</key>\n  <string>Interactive</string>") {
 		t.Fatalf("no ProcessType:\n%s", plist)
+	}
+}
+
+// launchctl bootout returns before the old job is gone, and bootstrap fails
+// until it is.
+func TestBootstrapServiceWaitsForTheOldJob(t *testing.T) {
+	real := launchctl
+	t.Cleanup(func() { launchctl = real })
+	calls := 0
+	launchctl = func(...string) error {
+		if calls++; calls < 3 {
+			return errors.New("exit status 5")
+		}
+		return nil
+	}
+	if err := bootstrapService("gui/1", "/x.plist", 5*time.Second); err != nil || calls != 3 {
+		t.Fatalf("err=%v after %d calls", err, calls)
+	}
+	launchctl = func(...string) error { return errors.New("exit status 5") }
+	if err := bootstrapService("gui/1", "/x.plist", 0); err == nil {
+		t.Fatal("a job that never loads must be reported")
 	}
 }

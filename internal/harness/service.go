@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const serviceLabel = "com.lossless.serve"
@@ -94,13 +95,32 @@ func StartUserService(dest string) error {
 	case "darwin":
 		uid := strconv.Itoa(os.Getuid())
 		target := "gui/" + uid + "/" + serviceLabel
-		_ = exec.Command("launchctl", "bootout", target).Run()
-		return exec.Command("launchctl", "bootstrap", "gui/"+uid, dest).Run()
+		_ = launchctl("bootout", target)
+		return bootstrapService("gui/"+uid, dest, 10*time.Second)
 	case "linux":
 		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
 		return exec.Command("systemctl", "--user", "enable", "--now", "lossless.service").Run()
 	default:
 		return fmt.Errorf("no user service on %s", runtime.GOOS)
+	}
+}
+
+// launchctl is a variable so tests can stand in for it.
+var launchctl = func(args ...string) error {
+	return exec.Command("launchctl", args...).Run()
+}
+
+// bootstrapService loads the job, trying again until wait is over. bootout
+// returns before the old job is gone, and until it is, bootstrap fails with
+// exit status 5.
+func bootstrapService(domain, dest string, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		err := launchctl("bootstrap", domain, dest)
+		if err == nil || !time.Now().Before(deadline) {
+			return err
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
